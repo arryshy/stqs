@@ -30,7 +30,7 @@ function Auth({mode}:{mode:'login'|'register'|'forgot'|'reset'}){
   if((mode==='register'||mode==='reset')&&(f.password||'').length<8)return setErr('Password must be at least 8 characters.')
   let r:any
   if(mode==='login'){r=await sb.auth.signInWithPassword({email:f.email,password:f.password});if(!r.error)return nav('/dashboard')}
-  if(mode==='register'){r=await sb.auth.signUp({email:f.email,password:f.password,options:{data:{full_name:f.name},emailRedirectTo:window.location.origin+'/login'}});if(!r.error)setMsg('Account created. Check your email and click the verification link, then log in.')}
+  if(mode==='register'){r=await sb.auth.signUp({email:f.email,password:f.password,options:{data:{full_name:f.name},emailRedirectTo:window.location.origin+'/login'}});if(!r.error){if(r.data?.session)return nav('/dashboard');setMsg('Account created. You can log in now.')}}
   if(mode==='forgot'){r=await sb.auth.resetPasswordForEmail(f.email,{redirectTo:window.location.origin+'/reset'});if(!r.error)setMsg('If that email exists, a reset link has been sent.')}
   if(mode==='reset'){r=await sb.auth.updateUser({password:f.password});if(!r.error)return nav('/dashboard')}
   if(r?.error)setErr(r.error.message)}
