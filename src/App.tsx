@@ -2,7 +2,7 @@ import {useEffect,useState,FormEvent} from 'react'
 import {Routes,Route,Link,Navigate,useNavigate,useParams} from 'react-router-dom'
 import QRCode from 'qrcode'
 import {Crosshair,Plus,Search,Pencil,Eye,Trash2,Download,Link2,Printer,LogOut,Lock,Layers} from 'lucide-react'
-import {sb,configured,publicUrl} from './supabase'
+import {sb,configured,publicUrl,qrUrl} from './supabase'
 
 type R=Record<string,any>
 const STATUS=['Active','Damaged','Missing','Inactive']
@@ -15,7 +15,7 @@ function useSession(){const [s,setS]=useState<any>(undefined)
 
 function Nav({session}:{session:any}){const nav=useNavigate()
  return(<header className="contour noprint text-white"><div className="max-w-6xl mx-auto flex items-center justify-between p-4"><Link to="/"><Logo/></Link>
- <nav className="flex gap-2 items-center text-sm">{session?<><Link className="btn-gold" to="/dashboard">My TBM Records</Link><button className="btn-ghost !text-navy" onClick={async()=>{await sb.auth.signOut();nav('/')}}><LogOut size={16}/>Logout</button></>:<><Link className="btn-ghost !text-navy" to="/login">Login</Link><Link className="btn-gold" to="/register">Register</Link></>}</nav></div></header>)}
+ <nav className="flex gap-2 items-center text-sm">{session?<><Link className="btn-gold" to="/dashboard">My TBM Records</Link><Link className="btn-ghost !text-navy" to="/stock">QR Stock</Link><button className="btn-ghost !text-navy" onClick={async()=>{await sb.auth.signOut();nav('/')}}><LogOut size={16}/>Logout</button></>:<><Link className="btn-ghost !text-navy" to="/login">Login</Link><Link className="btn-gold" to="/register">Register</Link></>}</nav></div></header>)}
 
 function Home({session}:{session:any}){
  const steps=[['Create','Register and add a TBM record with its survey data.'],['Scan','Print the QR label and attach it to the 3D-printed picket.'],['Access','Anyone scans it and sees the latest data, read-only.']]
@@ -44,12 +44,12 @@ function Auth({mode}:{mode:'login'|'register'|'forgot'|'reset'}){
  <button className="btn-gold w-full justify-center">{title}</button>
  <div className="text-sm flex justify-between text-slate-600">{mode==='login'?<><Link to="/register">Register</Link><Link to="/forgot">Forgot password?</Link></>:<Link to="/login">Back to login</Link>}</div></form></div>)}
 
-async function dlPng(r:R){const u=await QRCode.toDataURL(publicUrl(r.id),{width:1024,margin:4,errorCorrectionLevel:'H'});const a=document.createElement('a');a.href=u;a.download=r.ref_no+'.png';a.click()}
-async function dlSvg(r:R){const s=await QRCode.toString(publicUrl(r.id),{type:'svg',margin:4,errorCorrectionLevel:'H'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'image/svg+xml'}));a.download=r.ref_no+'.svg';a.click()}
+async function dlPng(r:R){const u=await QRCode.toDataURL(r._u||publicUrl(r.id),{width:1024,margin:4,errorCorrectionLevel:'H'});const a=document.createElement('a');a.href=u;a.download=r.ref_no+'.png';a.click()}
+async function dlSvg(r:R){const s=await QRCode.toString(r._u||publicUrl(r.id),{type:'svg',margin:4,errorCorrectionLevel:'H'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'image/svg+xml'}));a.download=r.ref_no+'.svg';a.click()}
 
 function Dashboard({session}:{session:any}){
  const [rows,setRows]=useState<R[]>([]);const [q,setQ]=useState('');const [flt,setFlt]=useState('All');const [copied,setCopied]=useState('')
- const load=()=>sb.from('tbm_records').select('*').eq('owner_id',session.user.id).order('created_at',{ascending:false}).then(({data})=>setRows(data||[]))
+ const load=async()=>{const {data}=await sb.from('tbm_records').select('*').eq('owner_id',session.user.id).order('created_at',{ascending:false});const {data:qs}=await sb.from('qr_codes').select('id,record_id').eq('owner_id',session.user.id);const m:R={};(qs||[]).forEach((x:R)=>{if(x.record_id)m[x.record_id]=x.id});setRows((data||[]).map((r:R)=>({...r,_u:m[r.id]?qrUrl(m[r.id]):publicUrl(r.id)})))}
  useEffect(()=>{load()},[])
  const shown=rows.filter(r=>(flt==='All'||r.status===flt)&&(r.ref_no+(r.project_name||'')+(r.location_description||'')).toLowerCase().includes(q.toLowerCase()))
  async function del(r:R){if(!confirm('Delete '+r.ref_no+'? Its QR code will stop working.'))return;await sb.from('tbm_records').delete().eq('id',r.id);load()}
@@ -63,7 +63,7 @@ function Dashboard({session}:{session:any}){
 const FIELDS:[string,string,string,boolean?][]=[['project_name','Project Name','text'],['location_description','Location Description','text'],['organization','Organization / Company','text'],['established_by','Established By','text'],['date_established','Date Established','date'],['easting','Easting (E) metres','number'],['northing','Northing (N) metres','number'],['reduced_level','Reduced Level (RL) metres','number'],['crs','Horizontal Coordinate Reference System','text'],['vertical_datum','Vertical Datum','text'],['survey_method','Survey Method','text'],['instrument','Survey Instrument Used','text']]
 
 function Form({session}:{session:any}){
- const {id}=useParams();const nav=useNavigate();const [f,setF]=useState<R>({status:'Active'});const [files,setFiles]=useState<R>({});const [err,setErr]=useState('');const [busy,setBusy]=useState(false)
+ const {id}=useParams();const nav=useNavigate();const [f,setF]=useState<R>({status:'Active'});const [files,setFiles]=useState<R>({});const [err,setErr]=useState('');const [busy,setBusy]=useState(false);const [free,setFree]=useState<R[]>([]);const [qrSel,setQrSel]=useState('');useEffect(()=>{if(!id)sb.from('qr_codes').select('id,code').eq('owner_id',session.user.id).is('record_id',null).order('code').then(({data})=>setFree(data||[]))},[id])
  useEffect(()=>{if(id)sb.from('tbm_records').select('*').eq('id',id).eq('owner_id',session.user.id).single().then(({data,error})=>error?nav('/dashboard'):setF(data))},[id])
  const set=(k:string)=>(e:any)=>setF({...f,[k]:e.target.value})
  async function up(rid:string,key:string,file:File){const p=`${session.user.id}/${rid}-${key}-${Date.now()}`;const {error}=await sb.storage.from('tbm-photos').upload(p,file,{upsert:true});if(error)throw error;return sb.storage.from('tbm-photos').getPublicUrl(p).data.publicUrl}
@@ -71,7 +71,7 @@ function Form({session}:{session:any}){
   try{const rid=id||crypto.randomUUID();const row:R={};[...FIELDS.map(x=>x[0]),'description','remarks','status'].forEach(k=>row[k]=f[k]===''||f[k]===undefined?null:f[k])
    if(files.tbm)row.tbm_photo_url=await up(rid,'tbm',files.tbm);if(files.site)row.site_photo_url=await up(rid,'site',files.site)
    const {error}=id?await sb.from('tbm_records').update(row).eq('id',id):await sb.from('tbm_records').insert({...row,id:rid})
-   if(error)throw error;nav('/label/'+rid)}catch(x:any){setErr(x.message);setBusy(false)}}
+   if(error)throw error;if(!id&&qrSel){const q2=await sb.from('qr_codes').update({record_id:rid}).eq('id',qrSel);if(q2.error)throw q2.error};nav('/label/'+rid)}catch(x:any){setErr(x.message);setBusy(false)}}
  return(<form onSubmit={save} className="max-w-3xl mx-auto p-4 space-y-4"><h2 className="text-2xl font-bold">{id?'Edit '+(f.ref_no||'TBM'):'Create New TBM'}</h2>
  {!id&&<p className="text-sm text-slate-500">The TBM reference number is generated automatically when you save.</p>}
  <div className="card grid md:grid-cols-2 gap-3">{FIELDS.map(([k,l,t])=><label key={k} className="text-sm font-medium">{l}<input className="inp mt-1" type={t} step={t==='number'?'any':undefined} value={f[k]??''} onChange={set(k)}/></label>)}
@@ -81,14 +81,14 @@ function Form({session}:{session:any}){
  <label className="text-sm font-medium">TBM Photo<input className="inp mt-1" type="file" accept="image/*" onChange={e=>setFiles({...files,tbm:e.target.files?.[0]})}/></label>
  <label className="text-sm font-medium">Site Photo<input className="inp mt-1" type="file" accept="image/*" onChange={e=>setFiles({...files,site:e.target.files?.[0]})}/></label></div>
  {err&&<p className="text-red-600 text-sm">{err}</p>}
- <div className="flex gap-2"><button disabled={busy} className="btn-gold">{busy?'Saving…':'Save & Generate QR Code'}</button><Link to="/dashboard" className="btn-ghost">Cancel</Link></div></form>)}
+ {!id&&<label className="card block text-sm font-medium">Attach a pre-printed QR code (optional)<select className="inp mt-1" value={qrSel} onChange={e=>setQrSel(e.target.value)}><option value="">None (use this record's own QR)</option>{free.map(x=><option key={x.id} value={x.id}>{x.code}</option>)}</select></label>}<div className="flex gap-2"><button disabled={busy} className="btn-gold">{busy?'Saving…':'Save & Generate QR Code'}</button><Link to="/dashboard" className="btn-ghost">Cancel</Link></div></form>)}
 
 function Label({session}:{session:any}){
  const {id}=useParams();const [r,setR]=useState<R|null>(null);const [qr,setQr]=useState('')
- useEffect(()=>{sb.from('tbm_records').select('*').eq('id',id).single().then(({data})=>{setR(data);if(data)QRCode.toDataURL(publicUrl(data.id),{width:600,margin:4,errorCorrectionLevel:'H'}).then(setQr)})},[id])
+ useEffect(()=>{(async()=>{const {data}=await sb.from('tbm_records').select('*').eq('id',id).single();if(!data)return;const {data:q}=await sb.from('qr_codes').select('id').eq('record_id',data.id).maybeSingle();const u=q?qrUrl(q.id):publicUrl(data.id);setR({...data,_u:u});setQr(await QRCode.toDataURL(u,{width:600,margin:4,errorCorrectionLevel:'H'}))})()},[id])
  if(!r)return <p className="p-6">Loading…</p>
  return(<div className="max-w-md mx-auto p-4 text-center"><div className="border-2 border-navy rounded-xl bg-white p-4 inline-block w-72"><div className="flex justify-center"><Logo light={false}/></div><div className="text-xs font-bold tracking-widest mt-1">TEMPORARY BENCHMARK</div><img src={qr} className="mx-auto my-2 w-48 h-48"/><div className="font-bold text-lg">{r.ref_no}</div><div className="text-[10px] tracking-widest font-semibold">SCAN FOR TBM INFORMATION</div></div>
- <p className="noprint text-xs text-slate-500 mt-3 break-all">{publicUrl(r.id)}</p>
+ <p className="noprint text-xs text-slate-500 mt-3 break-all">{r._u}</p>
  <div className="noprint flex gap-2 justify-center mt-3 flex-wrap"><button className="btn-gold" onClick={()=>window.print()}><Printer size={16}/>Print label</button><button className="btn-ghost" onClick={()=>dlPng(r)}>PNG</button><button className="btn-ghost" onClick={()=>dlSvg(r)}>SVG</button><Link className="btn-ghost" to="/dashboard">Dashboard</Link></div></div>)}
 
 function Public(){
@@ -105,6 +105,24 @@ function Public(){
  {(r.tbm_photo_url||r.site_photo_url)&&<div className="grid grid-cols-2 gap-3">{[r.tbm_photo_url,r.site_photo_url].filter(Boolean).map(u=><img key={u} src={u} className="rounded-xl w-full object-cover"/>)}</div>}
  <p className="text-xs text-slate-500 text-center flex items-center justify-center gap-1"><Lock size={12}/>Read-Only Access · Last updated {new Date(r.updated_at).toLocaleDateString()}</p></div></div>)}
 
+function QRGo(){
+ const {id}=useParams();const [st,setSt]=useState<any>(null)
+ useEffect(()=>{sb.from('qr_codes').select('record_id').eq('id',id).maybeSingle().then(({data})=>setSt(data||false))},[id])
+ if(st===null)return <p className="p-6">Loading…</p>
+ if(st===false)return <p className="p-10 text-center">QR code not found.</p>
+ if(!st.record_id)return <p className="p-10 text-center">This QR code has not been linked to a TBM yet.</p>
+ return <Navigate to={'/t/'+st.record_id} replace/>}
+
+function Stock({session}:{session:any}){
+ const [rows,setRows]=useState<R[]>([]);const [n,setN]=useState(20);const [img,setImg]=useState<R>({})
+ const load=async()=>{const {data}=await sb.from('qr_codes').select('*').eq('owner_id',session.user.id).order('code');setRows(data||[]);const m:R={};for(const x of data||[])m[x.id]=await QRCode.toDataURL(qrUrl(x.id),{width:400,margin:4,errorCorrectionLevel:'H'});setImg(m)}
+ useEffect(()=>{load()},[])
+ async function gen(){const k=Math.min(Math.max(Number(n)||1,1),100);const {error}=await sb.from('qr_codes').insert(Array.from({length:k},()=>({record_id:null})));if(error)alert(error.message);load()}
+ const freeN=rows.filter(x=>!x.record_id).length
+ return(<div className="max-w-5xl mx-auto p-4"><div className="noprint"><h2 className="text-2xl font-bold my-3">QR Stock</h2><p className="text-sm text-slate-600">Generate QR labels in bulk, print them once, then attach one to each new TBM when you create it. Only unused labels are printed.</p>
+ <div className="flex gap-2 my-3 flex-wrap items-center"><input className="inp !w-24" type="number" min={1} max={100} value={n} onChange={e=>setN(Number(e.target.value))}/><button className="btn-gold" onClick={gen}><Plus size={16}/>Generate QR codes</button><button className="btn-navy" onClick={()=>window.print()} disabled={!freeN}><Printer size={16}/>Print {freeN} unused labels</button></div></div>
+ <div className="flex flex-wrap gap-3">{rows.map(x=><div key={x.id} className={'border-2 border-navy rounded-xl bg-white p-2 text-center w-44 '+(x.record_id?'print:hidden opacity-50':'')}><div className="flex justify-center"><Logo light={false}/></div><div className="text-[8px] font-bold tracking-widest">TEMPORARY BENCHMARK</div><img src={img[x.id]} className="mx-auto w-28 h-28"/><div className="font-bold text-sm">{x.code}</div><div className="text-[7px] tracking-widest font-semibold">SCAN FOR TBM INFORMATION</div><div className="noprint text-xs mt-1">{x.record_id?'Used':'Unused'}</div></div>)}</div></div>)}
+
 export default function App(){
  const s=useSession()
  if(!configured)return <div className="p-8 max-w-xl mx-auto card mt-10"><h2 className="font-bold text-xl mb-2">Setup needed</h2><p>Supabase is not connected yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see README).</p></div>
@@ -113,5 +131,5 @@ export default function App(){
  return(<><Nav session={s}/><main className="min-h-[70vh]"><Routes>
  <Route path="/" element={<Home session={s}/>}/><Route path="/login" element={<Auth mode="login"/>}/><Route path="/register" element={<Auth mode="register"/>}/><Route path="/forgot" element={<Auth mode="forgot"/>}/><Route path="/reset" element={<Auth mode="reset"/>}/>
  <Route path="/dashboard" element={P(<Dashboard session={s}/>)}/><Route path="/tbm/new" element={P(<Form session={s}/>)}/><Route path="/tbm/:id/edit" element={P(<Form session={s}/>)}/><Route path="/label/:id" element={P(<Label session={s}/>)}/>
- <Route path="/t/:id" element={<Public/>}/><Route path="*" element={<Navigate to="/"/>}/></Routes></main>
+ <Route path="/stock" element={P(<Stock session={s}/>)}/><Route path="/q/:id" element={<QRGo/>}/><Route path="/t/:id" element={<Public/>}/><Route path="*" element={<Navigate to="/"/>}/></Routes></main>
  <footer className="contour text-slate-300 text-center text-sm py-5 noprint">Smart TBM QR System | Geomatics Innovation Project</footer></>)}
