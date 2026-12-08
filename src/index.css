@@ -1,0 +1,12 @@
+@tailwind base;@tailwind components;@tailwind utilities;
+body{@apply bg-slate-100 text-navy antialiased}
+.contour{background:repeating-radial-gradient(circle at 20% 30%,transparent 0 22px,rgba(201,162,39,.14) 23px 24px),repeating-radial-gradient(circle at 85% 80%,transparent 0 30px,rgba(255,255,255,.07) 31px 32px),linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px),#0b1f3a;background-size:auto,auto,32px 32px,32px 32px,auto}
+.card{@apply bg-white rounded-2xl shadow-sm border border-slate-200 p-5 transition hover:shadow-md}
+.btn{@apply inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition active:scale-95}
+.btn-gold{@apply btn bg-gold text-navy hover:bg-gold-light}
+.btn-navy{@apply btn bg-navy text-white hover:bg-navy-700}
+.btn-ghost{@apply btn border border-slate-300 bg-white hover:bg-slate-50}
+.inp{@apply w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gold}
+@keyframes up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.fade{animation:up .5s ease both}
+@media print{.noprint{display:none!important}body{background:#fff}}
